@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+# Vom Skript erzeugte Listen enthalten MAC-Adressen und Hostnamen
+unifi_entfernt_*.csv
+.env
