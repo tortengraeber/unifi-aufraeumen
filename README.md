@@ -4,7 +4,7 @@ Entfernt verwaiste Offline-Clients gesammelt aus UniFi Network, statt jeden einz
 
 Ein einzelnes Python-Skript ohne weitere Abhängigkeiten. Ohne `--loeschen` zeigt es nur an, was es entfernen würde.
 
-> **Stand:** Bisher nur gegen einen simulierten Controller getestet. Bitte zuerst die Vorschau prüfen und ein UniFi-Backup machen: Entfernte Clients lassen sich nicht wiederherstellen.
+> **Stand:** Gegen echten Controller getestet. Bitte zuerst die Vorschau prüfen und ein UniFi-Backup machen: Entfernte Clients lassen sich nicht wiederherstellen.
 
 ## Voraussetzungen
 
