@@ -27,6 +27,8 @@ python3 unifi_aufraeumen.py --host 192.168.1.1 --tage 90 --loeschen
 | `--port` | HTTPS-Port | `443` |
 | `--site` | interner Name der Site | `default` |
 | `--tage` | offline seit mindestens X Tagen | `90` |
+| `--behalten` | zeigt auch, welche Offline-Clients bleiben und warum | aus |
+| `--auch` | hebt einzelne Schutzgründe auf, z. B. `--auch name,ip` | leer |
 | `--loeschen` | wirklich entfernen | aus |
 | `--user` | lokaler Admin | wird abgefragt |
 | `--api-key` | mit API-Schlüssel statt Passwort anmelden | aus |
@@ -35,12 +37,35 @@ python3 unifi_aufraeumen.py --host 192.168.1.1 --tage 90 --loeschen
 
 Passwort oder Schlüssel werden abgefragt. Alternativ liest das Skript sie aus den Umgebungsvariablen `UNIFI_PASS` und `UNIFI_API_KEY`.
 
-## Was nie gelöscht wird
+## Screenshots
 
-- verbundene Clients
-- blockierte Clients
-- Clients mit eigenem Namen, Notiz, fester IP, lokalem DNS-Eintrag oder AP-Bindung
-- Clients ohne bekanntes „zuletzt gesehen“
+Alle Bilder zeigen erfundene Beispieldaten.
+
+**Vorschau**
+
+![Vorschau: Liste der Clients, die entfernt würden](docs/demo-vorschau.png)
+
+**Mit `--behalten`: warum Clients stehen bleiben**
+
+![Offline-Clients mit dem Grund, warum sie bleiben](docs/demo-behalten.png)
+
+**Entfernen mit `--loeschen`**
+
+![Entfernen nach Bestätigung mit JA](docs/demo-loeschen.png)
+
+## Was stehen bleibt
+
+Verbundene und blockierte Clients werden nie gelöscht. Weitere Offline-Clients bleiben aus diesen Gründen stehen (`--behalten` zeigt sie an):
+
+| Grund | Bedeutung | Aufheben mit |
+|---|---|---|
+| `zu-neu` | noch nicht so lange offline wie `--tage` | kleinerem Wert für `--tage` |
+| `name` | eigener Name vergeben | `--auch name` |
+| `notiz` | Notiz vorhanden | `--auch notiz` |
+| `ip` | feste IP | `--auch ip` |
+| `dns` | lokaler DNS-Eintrag | `--auch dns` |
+| `ap` | an einen Access Point gebunden | `--auch ap` |
+| `ohne-datum` | „zuletzt gesehen“ unbekannt | `--auch ohne-datum` |
 
 Vor dem Entfernen speichert das Skript die Liste als `unifi_entfernt_<Datum>.csv` im aktuellen Ordner.
 

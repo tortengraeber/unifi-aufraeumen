@@ -133,6 +133,21 @@ class Test(unittest.TestCase):
         self.srv.prefix, self.srv.login = "", "/api/login"
         self.pruefe_geloescht(self.lauf("--klassisch", "--loeschen", eingabe="JA\n"))
 
+    def test_behalten_nennt_gruende(self):
+        r = self.lauf("--behalten")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for g in ("name", "notiz", "ip", "dns", "ap", "blockiert", "zu-neu", "ohne-datum"):
+            self.assertIn(f"[{g}]", r.stdout)
+        self.assertNotIn("ONLINE", r.stdout)
+
+    def test_auch_hebt_schutz_auf(self):
+        r = self.lauf("--auch", "name,notiz,ip,dns,ap,ohne-datum", "--loeschen", eingabe="JA\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual({c["mac"] for c in self.srv.clients}, {"blockiert", "neu", "ONLINE"})
+
+    def test_auch_lehnt_unbekanntes_ab(self):
+        self.assertEqual(self.lauf("--auch", "blockiert").returncode, 2)
+
     def test_falsches_passwort(self):
         r = self.lauf(pw="falsch")
         self.assertNotEqual(r.returncode, 0)

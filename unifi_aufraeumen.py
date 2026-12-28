@@ -8,11 +8,14 @@ Anmeldung: API-Schlüssel (--api-key) oder lokaler Admin ohne 2FA (Standard).
 Geheimnisse werden abgefragt, alternativ aus UNIFI_API_KEY / UNIFI_PASS gelesen.
 Selbst gehosteter Controller ohne UniFi OS: --klassisch --port 8443
 
-Nie gelöscht werden: verbundene Clients, Clients mit eigenem Namen, Notiz,
-fester IP, lokalem DNS-Eintrag oder AP-Bindung, blockierte Clients und
-Clients ohne bekanntes "zuletzt gesehen".
+Warum bleibt ein Client stehen?  --behalten zeigt den Grund je Client.
+
+Geschützt sind Clients mit eigenem Namen, Notiz, fester IP, lokalem DNS-Eintrag
+oder AP-Bindung und Clients ohne "zuletzt gesehen". Mit --auch lässt sich der
+Schutz gezielt aufheben, z. B. --auch name,ip
+Verbundene und blockierte Clients werden nie gelöscht.
 """
-import argparse, csv, getpass, http.cookiejar, json, os, ssl, sys, time
+import argparse, collections, csv, getpass, http.cookiejar, json, os, ssl, sys, time
 import urllib.error, urllib.request
 
 
@@ -55,9 +58,30 @@ class Unifi:
         return res["data"]
 
 
-def geschuetzt(c):
-    return any(c.get(k) for k in ("name", "note", "use_fixedip", "blocked",
-                                  "local_dns_record_enabled", "fixed_ap_enabled"))
+SCHUTZ = {"name": "name", "notiz": "note", "ip": "use_fixedip",
+          "dns": "local_dns_record_enabled", "ap": "fixed_ap_enabled"}
+
+
+def gruende(c, online, grenze, auch):
+    """Warum der Client bleibt. Leere Liste = wird entfernt."""
+    if c["mac"].lower() in online:
+        return ["online"]
+    g = ["blockiert"] if c.get("blocked") else []
+    if not c.get("last_seen"):
+        if "ohne-datum" not in auch:
+            g.append("ohne-datum")
+    elif c["last_seen"] >= grenze:
+        g.append("zu-neu")
+    return g + [k for k, feld in SCHUTZ.items() if c.get(feld) and k not in auch]
+
+
+def datum(c, fmt="%Y-%m-%d"):
+    return time.strftime(fmt, time.localtime(c["last_seen"])) if c.get("last_seen") else "unbekannt"
+
+
+def zeile(c):
+    return "  ".join([datum(c), c["mac"], c.get("name") or c.get("hostname") or "-",
+                      c.get("oui") or ""])
 
 
 def main():
@@ -72,7 +96,14 @@ def main():
     p.add_argument("--zertifikat-pruefen", action="store_true")
     p.add_argument("--tage", type=int, default=90, help="offline seit mind. X Tagen")
     p.add_argument("--loeschen", action="store_true", help="wirklich löschen")
+    p.add_argument("--behalten", action="store_true",
+                   help="auch zeigen, welche Offline-Clients bleiben und warum")
+    p.add_argument("--auch", default="", metavar="GRUND,...",
+                   help="Schutz aufheben: " + ", ".join([*SCHUTZ, "ohne-datum"]))
     a = p.parse_args()
+    auch = {x.strip().lower() for x in a.auch.split(",") if x.strip()}
+    if auch - {*SCHUTZ, "ohne-datum"}:
+        p.error("--auch kennt nur: " + ", ".join([*SCHUTZ, "ohne-datum"]))
     if a.tage < 1:
         p.error("--tage muss mindestens 1 sein")
 
@@ -81,15 +112,23 @@ def main():
     # within = Stunden; ohne Angabe liefert UniFi nur einen begrenzten Zeitraum
     alle = u.net("stat/alluser?type=all&conn=all&within=175200")
     grenze = time.time() - a.tage * 86400
-    alt = [c for c in alle if c.get("last_seen") and c["last_seen"] < grenze
-           and c["mac"].lower() not in online]
-    weg = sorted((c for c in alt if not geschuetzt(c)), key=lambda c: c["last_seen"])
+    alle.sort(key=lambda c: c.get("last_seen") or 0)
+    bewertet = [(c, gruende(c, online, grenze, auch)) for c in alle]
+    weg = [c for c, g in bewertet if not g]
+    bleibt = [(c, g) for c, g in bewertet if g and g != ["online"]]
 
+    if a.behalten:
+        print("Offline, bleibt stehen:")
+        for c, g in bleibt:
+            print(f"{zeile(c)}  [{', '.join(g)}]")
+        print("\nZu entfernen:")
     for c in weg:
-        print(time.strftime("%Y-%m-%d", time.localtime(c["last_seen"])), c["mac"],
-              c.get("hostname") or "-", c.get("oui") or "", sep="  ")
+        print(zeile(c))
     print(f"\n{len(alle)} bekannt, {len(online)} online, "
-          f"{len(alt) - len(weg)} alte geschützt, {len(weg)} zu entfernen.")
+          f"{len(bleibt)} offline behalten, {len(weg)} zu entfernen.")
+    if bleibt:
+        n = collections.Counter(x for _, g in bleibt for x in g)
+        print("Gründe fürs Behalten: " + ", ".join(f"{k} {v}" for k, v in n.most_common()))
     if not weg:
         return
     if not a.loeschen:
@@ -102,10 +141,10 @@ def main():
     datei = time.strftime("unifi_entfernt_%Y%m%d_%H%M%S.csv")
     with open(datei, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["mac", "hostname", "hersteller", "zuletzt_gesehen"])
+        w.writerow(["mac", "name", "hostname", "hersteller", "zuletzt_gesehen"])
         for c in weg:
-            w.writerow([c["mac"], c.get("hostname", ""), c.get("oui", ""),
-                        time.strftime("%Y-%m-%d %H:%M", time.localtime(c["last_seen"]))])
+            w.writerow([c["mac"], c.get("name", ""), c.get("hostname", ""),
+                        c.get("oui", ""), datum(c, "%Y-%m-%d %H:%M")])
     print("Liste gespeichert:", datei)
     macs = [c["mac"] for c in weg]
     for i in range(0, len(macs), 50):
